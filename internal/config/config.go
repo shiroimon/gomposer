@@ -15,8 +15,27 @@ type Environment struct {
 	GCPProject   string `toml:"gcp_project"` // project whose Cloud Logging holds this environment's task logs
 }
 
+// WaitHint says, for sensor targets that match, who produces them and what to look at while they are missing.
+type WaitHint struct {
+	Match string   `toml:"match"` // glob over gs://bucket/object or project:dataset.table; * does not cross /
+	Note  string   `toml:"note"`
+	Links []string `toml:"links"`
+	// Upstream lists what the producer itself waits for, checked the same way as the target.
+	Upstream []string        `toml:"upstream"`
+	Checks   []WaitHintCheck `toml:"checks"`
+}
+
+// WaitHintCheck is a read-only command run in place of the producer's own status page.
+// Command is argv, run without a shell; {date}, {prev_date}, {date_iso} and {name} are filled in
+// from the target, in Command, Links and Upstream.
+type WaitHintCheck struct {
+	Label   string   `toml:"label"`
+	Command []string `toml:"command"`
+}
+
 type Config struct {
 	Environments map[string]Environment `toml:"environments"`
+	WaitFor      []WaitHint             `toml:"wait_for"`
 	Default      struct {
 		Environment string `toml:"environment"`
 	} `toml:"default"`

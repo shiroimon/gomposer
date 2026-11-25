@@ -69,7 +69,7 @@ Edit the file to match your setup:
 [environments.qa]
 webserver_url = "https://xxxxx-dot-us-central1.composer.googleusercontent.com"
 color_theme = "blue"          # red / blue / green / yellow / default
-gcp_project = "your-qa-project" # Cloud Logging project (required for H / L / log fallback)
+gcp_project = "your-qa-project" # Cloud Logging project (required for H / L / w / log fallback)
 
 [environments.prod]
 webserver_url = "https://xxxxx-dot-us-central1.composer.googleusercontent.com"
@@ -141,7 +141,7 @@ s/f mark │ i info/conf │ ! problems
 
 ```text
 [Tasks]
-c clear │ C clear all │ s/f mark │ x xcom │ H history │ ! problems
+c clear │ C clear all │ s/f mark │ x xcom │ w waiting for │ H history │ ! problems
 ↑↓ move │ enter open │ r refresh │ esc back │ q quit │ o open in Airflow
 ```
 - <details>
@@ -153,6 +153,7 @@ c clear │ C clear all │ s/f mark │ x xcom │ H history │ ! problems
   > | `C`       | Clear all tasks in run (same preview)                                                                 |
   > | `s` / `f` | Mark task as success / failed                                                                         |
   > | `x`       | View [XCom](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/xcoms.html) entries   |
+  > | `w`       | What a sensor waits for, and whether it exists now and the day before ([below](#waiting-for))         |
   > | `H`       | Task history from Cloud Logging (last 30 days, one row per run)                                       |
   > | `!`       | Failed / retrying / running tasks across all DAGs (last 72h)                                          |
 
@@ -185,8 +186,33 @@ g/G top/bottom │ / search │ n/N next/prev │ L logs URL (│ [/] prev/next 
 > Cloud Logging
 >
 > When an Airflow task log is empty, gomposer reads the same run / try from Cloud Logging instead.
-> `H` and `L` also use Cloud Logging. All of them query only the `gcp_project` of the current environment;
+> `H`, `L` and `w` also use Cloud Logging. All of them query only the `gcp_project` of the current environment;
 > if it is unset they refuse to run, so gcloud never falls back to its default project.
+
+### Waiting for
+
+`w` on a sensor task reads the object or table it polls from its log lines in Cloud Logging
+(`GCSObjectExistenceSensor` and `BigQueryTableExistenceSensor`), then asks `gcloud storage` / `bq show`
+whether it exists. When the name ends in `YYYYMMDD`, the previous day's is checked too, so you can see
+when it usually arrives. Both CLIs run with your own credentials and only read.
+
+The producer of a target is often outside Airflow. `[[wait_for]]` entries in the config say who it is
+and what to look at instead; they are shown while a matching target is missing.
+
+```toml
+[[wait_for]]
+match = "gs://your-notify-bucket/upstream/*"   # glob over gs://bucket/object or project:dataset.table
+note = "Placed by the upstream team after their nightly load."
+links = ["https://upstream.example.com/runs?date={date_iso}"]
+upstream = ["your-project:raw.orders_{date}"]  # what the producer waits for, checked like the target
+
+  [[wait_for.checks]]
+  label = "rows loaded so far"
+  command = ["bq", "--headless", "query", "--nouse_legacy_sql", "select count(*) from `your-project.raw.orders_{date}`"]
+```
+
+`command` is run as is, without a shell, so keep it read-only. `{date}`, `{prev_date}` (`YYYYMMDD`),
+`{date_iso}` (`YYYY-MM-DD`) and `{name}` come from the target.
 
 ## License
 

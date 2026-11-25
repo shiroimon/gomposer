@@ -305,3 +305,18 @@ func TestDAGsHelp_MoreListsHiddenKeys(t *testing.T) {
 		t.Error("esc should close the key list")
 	}
 }
+
+func TestWaitFor_OverlayWithoutProject(t *testing.T) {
+	mdl, _ := openFailedRunTasks(t)
+	am := press(mdl, "w").(AppModel)
+	if am.overlay != overlayWaitFor || !strings.Contains(am.overlayContent, "set gcp_project") {
+		t.Fatalf("overlay %d content %q", am.overlay, am.overlayContent)
+	}
+	if !strings.Contains(am.View(), "Waiting for: ") {
+		t.Error("title not shown")
+	}
+	am = press(am, "esc").(AppModel)
+	if am.overlay != overlayNone {
+		t.Error("esc did not close the overlay")
+	}
+}

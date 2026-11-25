@@ -114,3 +114,30 @@ func TestActiveEnv_NotFound(t *testing.T) {
 		t.Fatal("expected error for unknown environment")
 	}
 }
+
+func TestLoad_WaitFor(t *testing.T) {
+	path := writeTempConfig(t, testTOML+`
+[[wait_for]]
+match = "gs://notify/upstream/*"
+note = "Placed by the upstream team."
+links = ["https://example.com/{date_iso}"]
+
+  [[wait_for.checks]]
+  label = "shards"
+  command = ["bq", "query", "select '{date}'"]
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if len(cfg.WaitFor) != 1 {
+		t.Fatalf("expected 1 wait_for hint, got %d", len(cfg.WaitFor))
+	}
+	h := cfg.WaitFor[0]
+	if h.Match != "gs://notify/upstream/*" || h.Note == "" || len(h.Links) != 1 {
+		t.Errorf("unexpected hint: %+v", h)
+	}
+	if len(h.Checks) != 1 || h.Checks[0].Label != "shards" || len(h.Checks[0].Command) != 3 {
+		t.Errorf("unexpected checks: %+v", h.Checks)
+	}
+}

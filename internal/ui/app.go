@@ -28,6 +28,7 @@ const (
 	overlayProblems
 	overlayRunInfo
 	overlayClearPreview
+	overlayWaitFor
 )
 
 // clearDialog holds a pending clear: options are picked first, then a dry run shows what would be cleared.
@@ -141,6 +142,7 @@ type AppModel struct {
 	overlayContent string
 	overlayTitle   string
 	history        TaskHistory
+	waitFor        WaitFor
 	historyWidth   int // width the history overlay was last rendered for
 	historyCursor  int
 	dagsFetching   bool  // a background DAG list fetch is in flight
@@ -583,6 +585,9 @@ func (m AppModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if m.overlay == overlayHistory && m.history.ExplorerURL != "" {
 						return m, m.copyURL(m.history.ExplorerURL)
 					}
+					if m.overlay == overlayWaitFor && m.waitFor.ExplorerURL != "" {
+						return m, m.copyURL(m.waitFor.ExplorerURL)
+					}
 				case "up", "k", "down", "j":
 					if m.overlay == overlayHistory && len(m.history.Rows) > 0 {
 						if msg.String() == "up" || msg.String() == "k" {
@@ -852,6 +857,13 @@ func (m AppModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.tab == TabTaskInstances {
 				if task, ok := m.taskInstanceList.SelectedTask(); ok {
 					return m, m.openHistory(task)
+				}
+			}
+
+		case "w":
+			if m.tab == TabTaskInstances {
+				if task, ok := m.taskInstanceList.SelectedTask(); ok {
+					return m, m.openWaitFor(task)
 				}
 			}
 
@@ -1148,6 +1160,25 @@ func (m *AppModel) openHistory(task model.TaskInstance) tea.Cmd {
 			m.overlayVP = viewport.New(m.width, m.contentHeight())
 			m.overlay = overlayHistory
 			m.renderHistory()
+			return nil
+		}
+	})
+}
+
+func (m *AppModel) openWaitFor(task model.TaskInstance) tea.Cmd {
+	project, envName := m.gcpProject(), m.envName
+	var hints []config.WaitHint
+	if m.cfg != nil {
+		hints = m.cfg.WaitFor
+	}
+	return m.startJob("Checking what "+task.TaskID+" waits for", func() func(*AppModel) tea.Cmd {
+		w := FetchWaitFor(project, envName, task.DagID, task.RunID, task.TaskID, hints, time.Now())
+		return func(m *AppModel) tea.Cmd {
+			if m.tab != TabTaskInstances || m.overlay != overlayNone {
+				return nil
+			}
+			m.waitFor = w
+			m.showText(overlayWaitFor, fmt.Sprintf("Waiting for: %s › %s", task.DagID, task.TaskID), w.Render(m.width))
 			return nil
 		}
 	})
@@ -1666,6 +1697,14 @@ func (m AppModel) overlayParts() (content string, overlayHelp []HelpBinding) {
 			{Key: "esc", Desc: "back"},
 			{Key: "q", Desc: "quit"},
 		}
+	case overlayWaitFor:
+		content = m.overlayVP.View()
+		overlayHelp = []HelpBinding{
+			{Key: "↑/↓", Desc: "scroll"},
+			{Key: "L", Desc: "copy Logs Explorer URL"},
+			{Key: "esc", Desc: "back"},
+			{Key: "q", Desc: "quit"},
+		}
 	case overlayImportErrors, overlayRunInfo, overlayKeys:
 		content = m.overlayVP.View()
 		overlayHelp = []HelpBinding{
@@ -1703,6 +1742,12 @@ func (m AppModel) overlaySubtitle() string {
 	case overlayProblems:
 		return HelpStyle.PaddingLeft(1).Render(fmt.Sprintf("Problems since %s  ·  %s",
 			m.problems.since.Local().Format("2006-01-02 15:04"), m.problems.Summary()))
+	case overlayWaitFor:
+		lines := m.overlayTitle
+		if m.waitFor.Summary != "" {
+			lines += "\n" + m.waitFor.Summary
+		}
+		return HelpStyle.PaddingLeft(1).Render(lines)
 	case overlayHistory:
 		lines := m.overlayTitle
 		if m.history.Summary != "" {
@@ -1818,6 +1863,7 @@ func (m AppModel) helpRows() (primary, secondary []HelpBinding) {
 			{Key: "C", Desc: "clear all"},
 			{Key: "s/f", Desc: "mark"},
 			{Key: "x", Desc: "xcom"},
+			{Key: "w", Desc: "waiting for"},
 			{Key: "H", Desc: "history"},
 			{Key: "!", Desc: "problems"},
 		}
