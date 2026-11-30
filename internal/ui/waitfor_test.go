@@ -312,7 +312,8 @@ func TestApplyHintsUpstream(t *testing.T) {
 		t.Fatalf("upstream = %+v", up)
 	}
 	out := ansi.Strip(WaitFor{Checks: checks}.Render(120))
-	for _, s := range []string{"upstream  p:d.refreshed", "· modified 2026-11-25", "upstream  gs://n/upstream/20261125", "missing"} {
+	modified := "· modified " + time.UnixMilli(1795550703226).Local().Format("2006-01-02 15:04")
+	for _, s := range []string{"upstream  p:d.refreshed", modified, "upstream  gs://n/upstream/20261125", "missing"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("render lacks %q:\n%s", s, out)
 		}
